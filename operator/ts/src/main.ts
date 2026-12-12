@@ -1,0 +1,45 @@
+// The WorkerPool operator (TypeScript): wiring. The logic goes in reconcile.ts.
+import * as k8s from "@kubernetes/client-node";
+import http from "node:http";
+import { startNats } from "./jetstream.js";
+import { WorkQueue } from "./workqueue.js";
+import { reconcile } from "./reconcile.js";
+import { GROUP, VERSION, PLURAL, type WorkerPool } from "./types.js";
+
+const natsUrl = process.env.NATS_URL ?? "nats://nats.nats:4222";
+
+const kc = new k8s.KubeConfig();
+kc.loadFromDefault(); // in-cluster ServiceAccount token, or ~/.kube/config when run locally
+const custom = kc.makeApiClient(k8s.CustomObjectsApi);
+const apps = kc.makeApiClient(k8s.AppsV1Api);
+const events = kc.makeApiClient(k8s.EventsV1Api);
+
+startNats(natsUrl);
+const wq = new WorkQueue();
+const keyOf = (o: k8s.KubernetesObject) => `${o.metadata!.namespace}/${o.metadata!.name}`;
+
+// Informer on WorkerPools: list once, then watch; every change enqueues the pool's key.
+const pools = k8s.makeInformer<WorkerPool>(kc, `/apis/${GROUP}/${VERSION}/${PLURAL}`,
+  () => custom.listClusterCustomObject({ group: GROUP, version: VERSION, plural: PLURAL }) as never);
+pools.on("add", (o) => wq.add(keyOf(o)));
+pools.on("update", (o) => wq.add(keyOf(o)));
+pools.on("delete", (o) => wq.add(keyOf(o)));
+pools.on("error", (err: unknown) => { // a broken watch is restarted
+  console.error("informer workerpools:", (err as Error)?.message ?? err, "- restarting in 5 s");
+  setTimeout(() => pools.start().catch(() => {}), 5000);
+});
+// TODO(drift): a second informer, so that changes to the Deployments you own wake up the
+// pool that owns them.
+
+let ready = false;
+http.createServer((req, res) => {
+  const ok = req.url === "/healthz" || (req.url === "/readyz" && ready);
+  res.writeHead(ok ? 200 : 503).end(ok ? "ok" : "not ready");
+}).listen(8081);
+
+await pools.start();
+ready = true;
+console.log(`workerpool-operator (ts) started; nats=${natsUrl}`);
+process.on("SIGTERM", () => process.exit(0));
+process.on("SIGINT", () => process.exit(0));
+await wq.run((key) => reconcile({ custom, apps, events, natsUrl }, key));

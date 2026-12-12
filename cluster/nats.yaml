@@ -1,0 +1,57 @@
+# A single NATS server with JetStream, reachable in-cluster as nats://nats.nats:4222,
+# plus a nats-box Pod that the tools/ scripts exec into.
+apiVersion: v1
+kind: Namespace
+metadata: { name: nats }
+---
+# A StatefulSet with a PersistentVolumeClaim, so the stream survives NATS restarting
+# (an emptyDir would be wiped with the Pod, and the stream with it).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: nats, namespace: nats }
+spec:
+  serviceName: nats
+  replicas: 1
+  selector: { matchLabels: { app: nats } }
+  template:
+    metadata: { labels: { app: nats } }
+    spec:
+      containers:
+        - name: nats
+          image: nats:2.14.5-alpine
+          args: ["-js", "-sd", "/data", "-m", "8222"]
+          ports:
+            - { name: client, containerPort: 4222 }
+            - { name: monitor, containerPort: 8222 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8222 }
+            periodSeconds: 2
+          volumeMounts: [{ name: data, mountPath: /data }]
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: nats, namespace: nats }
+spec:
+  selector: { app: nats }
+  ports: [{ name: client, port: 4222, targetPort: client }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: nats-box, namespace: nats }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: nats-box } }
+  template:
+    metadata: { labels: { app: nats-box } }
+    spec:
+      containers:
+        - name: nats-box
+          image: natsio/nats-box:latest
+          imagePullPolicy: IfNotPresent
+          command: ["sleep", "infinity"]
+          env: [{ name: NATS_URL, value: "nats://nats.nats:4222" }]

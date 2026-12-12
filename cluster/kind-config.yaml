@@ -1,0 +1,9 @@
+# Term project cluster: one control plane, two workers.
+# No hostPort mappings: in particular nothing on 8080, where controller-runtime's
+# metrics server would otherwise collide and the operator exit with no clear message.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+  - role: worker

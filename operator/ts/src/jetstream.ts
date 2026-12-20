@@ -46,7 +46,30 @@ export async function ensureConsumerAndGetBacklog(
   }
 
   try {
+    await jsm.streams.info(stream);
+  } catch (e: unknown) {
+    if (e instanceof JetStreamApiError) {
+      return {
+        ok: false,
+        kind: "rejected",
+        reason: "StreamMissing",
+        message: e.message,
+      };
+    }
+    return {
+      ok: false,
+      kind: "unreachable",
+      reason: "NatsUnreachable",
+      message: e instanceof Error ? e.message : String(e),
+    };
+  }
+
+  try {
     const info = await jsm.consumers.info(stream, consumerName);
+    if (info.config.filter_subject !== filterSubject) {
+      await jsm.consumers.delete(stream, consumerName);
+      throw new JetStreamApiError({ code: 404, err_code: 10014, description: "consumer not found" });
+    }
     const backlog = (info.num_pending ?? 0) + (info.num_ack_pending ?? 0);
     return { ok: true, backlog };
   } catch (e: unknown) {
@@ -62,6 +85,14 @@ export async function ensureConsumerAndGetBacklog(
         const backlog = (created.num_pending ?? 0) + (created.num_ack_pending ?? 0);
         return { ok: true, backlog };
       } catch (addErr: unknown) {
+        if (addErr instanceof JetStreamApiError) {
+          return {
+            ok: false,
+            kind: "rejected",
+            reason: "ConsumerRejected",
+            message: addErr.message,
+          };
+        }
         return {
           ok: false,
           kind: "unreachable",
@@ -71,11 +102,37 @@ export async function ensureConsumerAndGetBacklog(
       }
     }
 
+    if (e instanceof JetStreamApiError) {
+      return {
+        ok: false,
+        kind: "rejected",
+        reason: "ConsumerRejected",
+        message: e.message,
+      };
+    }
     return {
       ok: false,
       kind: "unreachable",
       reason: "NatsUnreachable",
       message: e instanceof Error ? e.message : String(e),
     };
+  }
+}
+
+export async function deleteConsumer(stream: string, consumerName: string): Promise<boolean> {
+  if (!jsm || !nc || nc.isClosed()) {
+    return false;
+  }
+  try {
+    await jsm.consumers.delete(stream, consumerName);
+    return true;
+  } catch (e: unknown) {
+    if (e instanceof JetStreamApiError) {
+      const errCode = e.apiError().err_code;
+      if (e.code === 404 || errCode === 10014 || errCode === 10059) {
+        return true;
+      }
+    }
+    return false;
   }
 }

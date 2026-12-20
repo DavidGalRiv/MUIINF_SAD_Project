@@ -49,9 +49,26 @@ spec:
   template:
     metadata: { labels: { app: nats-box } }
     spec:
+      initContainers:
+        - name: wait-for-nats
+          image: natsio/nats-box:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NATS_URL
+              value: "nats://nats.nats:4222"
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until nats server check connection --server "$NATS_URL" >/dev/null 2>&1; do
+                echo "waiting for NATS..."
+                sleep 2
+              done
       containers:
         - name: nats-box
           image: natsio/nats-box:latest
           imagePullPolicy: IfNotPresent
           command: ["sleep", "infinity"]
-          env: [{ name: NATS_URL, value: "nats://nats.nats:4222" }]
+          env:
+            - name: NATS_URL
+              value: "nats://nats.nats:4222"

@@ -43,34 +43,47 @@ spec:
                 - image
                 - stream
                 - filterSubject
+              x-kubernetes-validations:
+                - rule: "self.minReplicas <= self.maxReplicas"
+                  message: "minReplicas must be less than or equal to maxReplicas"
               properties:
                 image:
                   type: string
                   minLength: 1
+                  description: Container image for the worker pods.
                 stream:
                   type: string
                   minLength: 1
+                  description: JetStream stream name (immutable after creation).
+                  x-kubernetes-validations:
+                    - rule: "self == oldSelf"
+                      message: "stream is immutable"
                 filterSubject:
                   type: string
                   minLength: 1
+                  description: NATS subject filter for the durable pull consumer.
                 minReplicas:
                   type: integer
                   minimum: 0
                   default: 0
+                  description: Minimum number of worker replicas.
                 maxReplicas:
                   type: integer
                   minimum: 1
                   maximum: 50
                   default: 5
+                  description: Maximum number of worker replicas.
                 targetPendingPerReplica:
                   type: integer
                   minimum: 1
                   default: 50
+                  description: Target backlog messages per worker replica.
                 scaleDownDelaySeconds:
                   type: integer
                   minimum: 0
                   maximum: 3600
                   default: 60
+                  description: Cooldown period before scaling down replicas.
             status:
               type: object
               properties:

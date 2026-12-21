@@ -13,6 +13,9 @@ export interface WorkerPoolSpec {
   maxReplicas: number;
   targetPendingPerReplica: number;
   scaleDownDelaySeconds: number;
+  paused: boolean;
+  replicas?: number;
+  replicasOverrideSeconds: number;
 }
 
 export interface Condition {
@@ -29,6 +32,8 @@ export interface WorkerPoolStatus {
   pending?: number;
   lastScaleTime?: string;
   scaleDownSince?: string;
+  replicasOverrideUntil?: string;
+  overrideReplicas?: number;
   observedGeneration?: number;
   conditions?: Condition[];
 }

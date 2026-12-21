@@ -18,6 +18,9 @@ spec:
       storage: true
       subresources:
         status: {}
+        scale:
+          specReplicasPath: .spec.replicas
+          statusReplicasPath: .status.replicas
       additionalPrinterColumns:
         - name: Replicas
           type: integer
@@ -84,6 +87,21 @@ spec:
                   maximum: 3600
                   default: 60
                   description: Cooldown period before scaling down replicas.
+                paused:
+                  type: boolean
+                  default: false
+                  description: Freeze autoscaling without deleting resources.
+                replicas:
+                  type: integer
+                  minimum: 0
+                  maximum: 50
+                  description: Manual replica override.
+                replicasOverrideSeconds:
+                  type: integer
+                  minimum: 0
+                  maximum: 3600
+                  default: 300
+                  description: Duration of a manual replica override.
             status:
               type: object
               properties:
@@ -97,6 +115,11 @@ spec:
                 scaleDownSince:
                   type: string
                   format: date-time
+                replicasOverrideUntil:
+                  type: string
+                  format: date-time
+                overrideReplicas:
+                  type: integer
                 observedGeneration:
                   type: integer
                 conditions:

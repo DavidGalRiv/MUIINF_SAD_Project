@@ -73,8 +73,40 @@ export async function reconcile(d: Deps, key: string): Promise<Result> {
   let lastScaleTime = wp.status?.lastScaleTime;
   let scaleDownSince = wp.status?.scaleDownSince;
   let scaleEventReason: string | undefined;
+  let replicasOverrideUntil = wp.status?.replicasOverrideUntil;
+  let overrideReplicas = wp.status?.overrideReplicas;
 
-  if (consRes.ok) {
+  if (wp.spec.paused) {
+    pending = consRes.ok ? consRes.backlog : wp.status?.pending ?? 0;
+    targetReplicas = wp.status?.replicas ?? wp.spec.minReplicas;
+    scaleDownSince = undefined;
+    replicasOverrideUntil = undefined;
+    overrideReplicas = undefined;
+  } else if (wp.spec.replicas !== undefined) {
+    const requested = wp.spec.replicas;
+    const untilMs = replicasOverrideUntil ? Date.parse(replicasOverrideUntil) : NaN;
+    const overrideMatches = overrideReplicas === requested;
+
+    if (overrideMatches && Number.isFinite(untilMs) && untilMs <= nowMs) {
+      await removeReplicaOverride(d.custom, wp);
+      return { requeueAfterMs: 100 };
+    }
+
+    if (!overrideMatches || !Number.isFinite(untilMs) || untilMs <= nowMs) {
+      replicasOverrideUntil = new Date(
+        nowMs + wp.spec.replicasOverrideSeconds * 1000
+      ).toISOString();
+      overrideReplicas = requested;
+    }
+
+    pending = consRes.ok ? consRes.backlog : wp.status?.pending ?? 0;
+    targetReplicas = requested;
+    scaleDownSince = undefined;
+    if (wp.status?.replicas !== targetReplicas) {
+      lastScaleTime = nowIso;
+      scaleEventReason = `Manual override to ${targetReplicas} replicas`;
+    }
+  } else if (consRes.ok) {
     pending = consRes.backlog;
     const decision = computeScaling(wp.spec, wp.status, pending, nowMs);
     targetReplicas = decision.replicas;
@@ -83,9 +115,13 @@ export async function reconcile(d: Deps, key: string): Promise<Result> {
     if (decision.scaled) {
       scaleEventReason = decision.reason;
     }
+    replicasOverrideUntil = undefined;
+    overrideReplicas = undefined;
   } else {
     pending = wp.status?.pending ?? 0;
     targetReplicas = wp.status?.replicas ?? wp.spec.minReplicas;
+    replicasOverrideUntil = undefined;
+    overrideReplicas = undefined;
   }
 
   const availableReplicas = await reconcileDeployment(
@@ -145,6 +181,12 @@ export async function reconcile(d: Deps, key: string): Promise<Result> {
   };
   if (lastScaleTime !== undefined) nextStatus.lastScaleTime = lastScaleTime;
   if (scaleDownSince !== undefined) nextStatus.scaleDownSince = scaleDownSince;
+  if (replicasOverrideUntil !== undefined) {
+    nextStatus.replicasOverrideUntil = replicasOverrideUntil;
+  }
+  if (overrideReplicas !== undefined) {
+    nextStatus.overrideReplicas = overrideReplicas;
+  }
 
   if (!statusEqual(wp.status, nextStatus)) {
     try {
@@ -168,6 +210,35 @@ export async function reconcile(d: Deps, key: string): Promise<Result> {
   }
 
   return { requeueAfterMs: POLL_INTERVAL_MS };
+}
+
+async function removeReplicaOverride(
+  custom: k8s.CustomObjectsApi,
+  wp: WorkerPool
+) {
+  try {
+    await custom.patchNamespacedCustomObject({
+      group: GROUP,
+      version: VERSION,
+      plural: PLURAL,
+      namespace: wp.metadata!.namespace!,
+      name: wp.metadata!.name!,
+      body: [
+        {
+          op: "remove",
+          path: "/spec/replicas",
+        },
+      ],
+    });
+  } catch (e) {
+    if (
+      e instanceof k8s.ApiException &&
+      (e.code === 409 || e.code === 422)
+    ) {
+      return;
+    }
+    throw e;
+  }
 }
 
 async function patchMetadata(
@@ -380,7 +451,9 @@ function statusEqual(a: WorkerPoolStatus | undefined, b: WorkerPoolStatus): bool
     a.pending !== b.pending ||
     a.observedGeneration !== b.observedGeneration ||
     a.lastScaleTime !== b.lastScaleTime ||
-    a.scaleDownSince !== b.scaleDownSince
+    a.scaleDownSince !== b.scaleDownSince ||
+    a.replicasOverrideUntil !== b.replicasOverrideUntil ||
+    a.overrideReplicas !== b.overrideReplicas
   ) {
     return false;
   }

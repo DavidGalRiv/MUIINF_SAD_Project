@@ -11,6 +11,8 @@ const baseSpec: WorkerPoolSpec = {
   maxReplicas: 8,
   targetPendingPerReplica: 50,
   scaleDownDelaySeconds: 60,
+  paused: false,
+  replicasOverrideSeconds: 300,
 };
 
 describe("computeScaling", () => {

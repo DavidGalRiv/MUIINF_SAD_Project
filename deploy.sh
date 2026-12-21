@@ -14,6 +14,7 @@ if command -v kind >/dev/null 2>&1 &&
   kind load docker-image "$IMAGE" --name "$CLUSTER_NAME"
 fi
 kubectl apply -f "$here/config/crd/"
+kubectl apply -f "$here/config/validatingAdmissionPolicy.yaml"
 kubectl apply -f "$here/operator/ts/namespace.yaml"
 kubectl apply -f "$here/operator/ts/rbac.yaml"
 kubectl apply -f "$here/operator/ts/deployment.yaml"

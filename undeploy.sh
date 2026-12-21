@@ -23,4 +23,6 @@ kubectl delete -f "$here/operator/ts/deployment.yaml" --ignore-not-found=true
 kubectl delete -f "$here/operator/ts/rbac.yaml" --ignore-not-found=true
 kubectl delete -f "$here/operator/ts/namespace.yaml" --ignore-not-found=true
 
+kubectl delete -f "$here/config/validatingAdmissionPolicy.yaml" \
+  --ignore-not-found=true
 kubectl delete -f "$here/config/crd/" --ignore-not-found=true

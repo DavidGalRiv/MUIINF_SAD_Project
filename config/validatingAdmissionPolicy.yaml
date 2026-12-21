@@ -1,0 +1,25 @@
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: workerpool-image-policy
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["project.sad.upv.es"]
+        apiVersions: ["v1alpha1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["workerpools"]
+        scope: Namespaced
+  validations:
+    - expression: "!object.spec.image.endsWith(':latest')"
+      message: "Worker images must not use the :latest tag"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: workerpool-image-policy-binding
+spec:
+  policyName: workerpool-image-policy
+  validationActions: ["Deny"]
+  matchResources: {}
